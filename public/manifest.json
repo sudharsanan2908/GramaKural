@@ -1,0 +1,18 @@
+{
+  "name": "Grama Kural",
+  "short_name": "Grama Kural",
+  "description": "Minimalist Gram Sabha Resolution, PAI & Geotagged Work Tracker",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#FFF7FC",
+  "background_color": "#FFF7FC",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

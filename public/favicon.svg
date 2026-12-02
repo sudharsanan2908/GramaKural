@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="gkBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5755FE"/>
+      <stop offset="100%" stop-color="#8B93FF"/>
+    </linearGradient>
+    <linearGradient id="gkAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF7FC"/>
+      <stop offset="100%" stop-color="#FFEAF7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#gkBg)"/>
+  <!-- Outer formal civic ring -->
+  <circle cx="256" cy="256" r="174" fill="none" stroke="#FFF7FC" stroke-width="14" stroke-opacity="0.32"/>
+  <!-- Minimalist civic voice waves -->
+  <rect x="192" y="136" width="18" height="62" rx="9" fill="#FF71CD"/>
+  <rect x="247" y="108" width="18" height="90" rx="9" fill="#FFF7FC"/>
+  <rect x="302" y="136" width="18" height="62" rx="9" fill="#FF71CD"/>
+  <!-- Formal village canopy & trunk -->
+  <path d="M256 372V226" stroke="url(#gkAccent)" stroke-width="22" stroke-linecap="round"/>
+  <path d="M256 266C216 266 176 244 162 212C196 206 232 222 256 250C280 222 316 206 350 212C336 244 296 266 256 266Z" fill="url(#gkAccent)"/>
+  <path d="M256 318C222 318 190 302 174 278C204 274 234 286 256 306C278 286 308 274 338 278C322 302 290 318 256 318Z" fill="#FFF7FC" fill-opacity="0.88"/>
+  <!-- Ground arc -->
+  <path d="M168 378C196 364 226 358 256 358C286 358 316 364 344 378" fill="none" stroke="#FF71CD" stroke-width="16" stroke-linecap="round"/>
+</svg>
