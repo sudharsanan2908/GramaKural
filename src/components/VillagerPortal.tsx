@@ -18,7 +18,13 @@ import type {
 } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { formatINR } from '../utils/evaluation';
+import { PaiGauge } from './PaiGauge';
 import { ResolutionCard } from './ResolutionCard';
+import {
+  PortalBottomDock,
+  ProfileSettingsCard,
+  type PortalDockTab,
+} from './PortalBottomDock';
 
 interface VillagerPortalProps {
   language: Language;
@@ -27,6 +33,10 @@ interface VillagerPortalProps {
   resolutions: Resolution[];
   onSubmitVote: (resolutionId: string, voterName: string, stars: number, comment: string) => void;
   onInspectPhotos: (res: Resolution) => void;
+  onChangeLanguage?: (lang: Language) => void;
+  onLogout?: () => void;
+  onUpdateCredentials?: (newPin?: string, newPassword?: string) => boolean;
+  onSwitchDualRole?: () => void;
 }
 
 export const VillagerPortal: React.FC<VillagerPortalProps> = ({
@@ -36,9 +46,13 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
   resolutions,
   onSubmitVote,
   onInspectPhotos,
+  onChangeLanguage,
+  onLogout,
+  onUpdateCredentials,
+  onSwitchDualRole,
 }) => {
   const t = TRANSLATIONS[language];
-  const [activeTab, setActiveTab] = useState<'overview' | 'resolutions' | 'vote'>('overview');
+  const [activeTab, setActiveTab] = useState<PortalDockTab>('pai_funds');
 
   // Per-resolution voting state
   const [draftStars, setDraftStars] = useState<Record<string, number>>({});
@@ -62,10 +76,17 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
   };
 
   return (
-    <div>
-      {/* Hero 2-Stat Summary: PAI Score + Funds Given (Always Visible Up Front) */}
-      <div className="gk-grid-2" style={{ marginBottom: 16 }}>
-        <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="gk-portal-with-dock">
+      {/* 1. PAI and Funds Received */}
+      {activeTab === 'pai_funds' && (
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Award size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>PAI and Funds Received</h2>
+          </div>
+
+          <div className="gk-grid-2">
+        <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="gk-badge gk-badge-sage">
               <Award size={14} />
@@ -75,15 +96,13 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
               {village.name[language]}
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontSize: '2.3rem', fontWeight: 700, color: 'var(--sage-darker)' }}>
-              {village.paiScore}
-            </span>
-            <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>{t.paiOutOf100}</span>
-          </div>
-          <div className="gk-progress-track">
-            <div className="gk-progress-fill" style={{ width: `${village.paiScore}%` }} />
-          </div>
+
+          <PaiGauge
+            score={village.paiScore}
+            outOfLabel={t.paiOutOf100}
+            ariaLabel={`${t.paiScore}: ${village.paiScore} ${t.paiOutOf100}`}
+            maxWidth={230}
+          />
         </div>
 
         <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -111,118 +130,8 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
             </span>
           </div>
         </div>
-      </div>
-
-      {/* Prominent Gram Sabha Whereabouts + 1-Day-Before Lacking PAI Alert */}
-      <div
-        className={`gk-alert ${village.nextSabha.isTomorrow ? 'gk-alert-warning' : 'gk-alert-sage'}`}
-        style={{ marginBottom: 20, flexDirection: 'column', gap: 12 }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            width: '100%',
-            gap: 10,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {village.nextSabha.isTomorrow ? (
-              <AlertTriangle size={22} color="var(--warning)" />
-            ) : (
-              <Calendar size={22} color="var(--sage-darker)" />
-            )}
-            <strong style={{ fontSize: '1.05rem' }}>
-              {village.nextSabha.isTomorrow ? t.tomorrowPaiAlertTitle : t.nextGramSabha}
-            </strong>
-          </div>
-          <span className="gk-badge gk-badge-sand">
-            {village.nextSabha.date} · {village.nextSabha.time}
-          </span>
-        </div>
-
-        <div className="gk-grid-2" style={{ width: '100%' }}>
-          <div
-            style={{
-              backgroundColor: 'var(--card)',
-              padding: 12,
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-              {t.venue} ({t.nextGramSabha})
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontWeight: 600 }}>
-              <MapPin size={16} color="var(--sage-darker)" />
-              <span>{village.nextSabha.venue[language]}</span>
-            </div>
-            <div style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: 6 }}>
-              {village.nextSabha.manualMessage[language]}
-            </div>
           </div>
 
-          <div
-            style={{
-              backgroundColor: 'var(--card)',
-              padding: 12,
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--danger)' }}>
-              {t.lackingAreaLabel}
-            </div>
-            <div style={{ marginTop: 4, fontWeight: 600 }}>
-              {village.nextSabha.lackingPaiArea[language]}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Simple 3-Tab Navigation for Villager */}
-      <div className="gk-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'overview'}
-          className={`gk-tab ${activeTab === 'overview' ? 'active' : ''}`}
-          onClick={() => setActiveTab('overview')}
-        >
-          <Award size={18} />
-          <span>{t.tabOverview}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'resolutions'}
-          className={`gk-tab ${activeTab === 'resolutions' ? 'active' : ''}`}
-          onClick={() => setActiveTab('resolutions')}
-        >
-          <ClipboardList size={18} />
-          <span>
-            {t.tabResolutions} ({villageResolutions.length})
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'vote'}
-          className={`gk-tab ${activeTab === 'vote' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vote')}
-        >
-          <ThumbsUp size={18} />
-          <span>
-            {t.tabVoteWork} ({votableResolutions.length})
-          </span>
-        </button>
-      </div>
-
-      {/* TAB 1: Overview (PAI Breakdown + Submit Issue for Tomorrow's Sabha) */}
-      {activeTab === 'overview' && (
-        <div className="gk-grid-2">
           <div className="gk-card">
             <h3 style={{ margin: '0 0 14px', fontSize: '1.08rem' }}>{t.paiBreakdownTitle}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -266,7 +175,90 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
               ))}
             </div>
           </div>
+        </div>
+      )}
 
+      {/* 3. Resolutions and Gram Sabha Whereabouts */}
+      {activeTab === 'resolutions_sabha' && (
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <ClipboardList size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>
+              Resolutions and Gram Sabha Whereabouts
+            </h2>
+            <span className="gk-badge gk-badge-sage">{villageResolutions.length}</span>
+          </div>
+
+          {/* Prominent Gram Sabha Whereabouts + 1-Day-Before Lacking PAI Alert */}
+          <div
+            className={`gk-alert ${village.nextSabha.isTomorrow ? 'gk-alert-warning' : 'gk-alert-sage'}`}
+            style={{ flexDirection: 'column', gap: 12 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                width: '100%',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {village.nextSabha.isTomorrow ? (
+                  <AlertTriangle size={22} color="var(--warning)" />
+                ) : (
+                  <Calendar size={22} color="var(--sage-darker)" />
+                )}
+                <strong style={{ fontSize: '1.05rem' }}>
+                  {village.nextSabha.isTomorrow ? t.tomorrowPaiAlertTitle : t.nextGramSabha}
+                </strong>
+              </div>
+              <span className="gk-badge gk-badge-sand">
+                {village.nextSabha.date} · {village.nextSabha.time}
+              </span>
+            </div>
+
+            <div className="gk-grid-2" style={{ width: '100%' }}>
+              <div
+                style={{
+                  backgroundColor: 'var(--card)',
+                  padding: 12,
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                  {t.venue} ({t.nextGramSabha})
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontWeight: 600 }}>
+                  <MapPin size={16} color="var(--sage-darker)" />
+                  <span>{village.nextSabha.venue[language]}</span>
+                </div>
+                <div style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: 6 }}>
+                  {village.nextSabha.manualMessage[language]}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: 'var(--card)',
+                  padding: 12,
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--danger)' }}>
+                  {t.lackingAreaLabel}
+                </div>
+                <div style={{ marginTop: 4, fontWeight: 600 }}>
+                  {village.nextSabha.lackingPaiArea[language]}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Upcoming Sabha Details Card */}
           <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -302,53 +294,36 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
               </div>
             </div>
 
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--danger-soft)',
-                border: '1px solid #E5BEB4',
-              }}
-            >
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--danger)' }}>
-                {t.lackingAreaLabel}
-              </div>
-              <div style={{ fontWeight: 600, fontSize: '0.92rem', marginTop: 2 }}>
-                {village.nextSabha.lackingPaiArea[language]}
-              </div>
-            </div>
-
-            <div style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
-              {village.nextSabha.manualMessage[language]}
-            </div>
-
             <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
               Published: {village.nextSabha.publishedAt}
             </div>
           </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {villageResolutions
+              .slice()
+              .sort((a, b) => b.priorityStars - a.priorityStars)
+              .map((res) => (
+                <ResolutionCard
+                  key={res.id}
+                  resolution={res}
+                  language={language}
+                  onInspectPhotos={onInspectPhotos}
+                />
+              ))}
+          </div>
         </div>
       )}
 
-      {/* TAB 2: Resolutions & Fund Allocation */}
-      {activeTab === 'resolutions' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {villageResolutions
-            .slice()
-            .sort((a, b) => b.priorityStars - a.priorityStars)
-            .map((res) => (
-              <ResolutionCard
-                key={res.id}
-                resolution={res}
-                language={language}
-                onInspectPhotos={onInspectPhotos}
-              />
-            ))}
-        </div>
-      )}
-
-      {/* TAB 3: Villager Voting Portal */}
+      {/* 2. Vote on Works */}
       {activeTab === 'vote' && (
-        <div>
+        <section className="gk-animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+            <ThumbsUp size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Vote on Works</h2>
+            <span className="gk-badge gk-badge-sage">{votableResolutions.length}</span>
+          </div>
+
           <div className="gk-card-sand" style={{ marginBottom: 16 }}>
             <h3 style={{ margin: '0 0 4px', fontSize: '1.1rem' }}>{t.voteSectionTitle}</h3>
             <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--ink-secondary)' }}>
@@ -442,8 +417,25 @@ export const VillagerPortal: React.FC<VillagerPortalProps> = ({
               );
             })}
           </div>
-        </div>
+        </section>
       )}
+
+      {/* 4. Profile and Settings */}
+      {activeTab === 'profile_settings' && (
+        <ProfileSettingsCard
+          userName={userName}
+          roleLabel={t.roles.villager.title}
+          village={village}
+          language={language}
+          onChangeLanguage={onChangeLanguage}
+          onLogout={onLogout}
+          onUpdateCredentials={onUpdateCredentials}
+          onSwitchDualRole={onSwitchDualRole}
+          dualRoleLabel={t.switchToWorkerView}
+        />
+      )}
+
+      <PortalBottomDock activeTab={activeTab} onSelectTab={setActiveTab} />
     </div>
   );
 };

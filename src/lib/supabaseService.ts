@@ -2,6 +2,7 @@ import type {
   AppNotification,
   RegisteredUser,
   Resolution,
+  Role,
   Village,
   WorkerProfile,
 } from '../types';
@@ -105,7 +106,7 @@ const fromVillageRow = (r: VillageRow): Village => ({
   district: r.district,
   block: r.block,
   state: r.state,
-  paiScore: r.pai_score,
+  paiScore: Number(r.pai_score),
   paiIndicators: r.pai_indicators,
   totalFunds: Number(r.total_funds),
   allocatedFunds: Number(r.allocated_funds),
@@ -266,13 +267,17 @@ export async function fetchOrSeedSupabaseState(
       return null;
     }
 
-    const villages =
+    const existingVillages =
       vRes.data && vRes.data.length > 0
         ? (vRes.data as VillageRow[]).map(fromVillageRow)
-        : fallback.villages;
-    if (!vRes.data || vRes.data.length === 0) {
-      await supabase.from('villages').upsert(fallback.villages.map(toVillageRow));
+        : [];
+    const existingIds = new Set(existingVillages.map((v) => v.id));
+    const missingVillages = fallback.villages.filter((v) => !existingIds.has(v.id));
+    if (missingVillages.length > 0) {
+      await supabase.from('villages').upsert(missingVillages.map(toVillageRow));
     }
+    const villages =
+      existingVillages.length > 0 ? [...existingVillages, ...missingVillages] : fallback.villages;
 
     const workers =
       wRes.data && wRes.data.length > 0
@@ -316,15 +321,43 @@ export async function fetchOrSeedSupabaseState(
 export async function syncRegisterUser(
   user: RegisteredUser,
   worker?: WorkerProfile
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
   const { error: uErr } = await supabase.from('registered_users').upsert(toUserRow(user));
-  if (uErr) console.warn('Supabase user registration sync failed:', uErr.message);
+  if (uErr) {
+    console.warn('Supabase user registration sync failed:', uErr.message);
+    return false;
+  }
 
   if (worker) {
     const { error: wErr } = await supabase.from('workers').upsert(toWorkerRow(worker));
     if (wErr) console.warn('Supabase worker sync failed:', wErr.message);
   }
+  return true;
+}
+
+export async function fetchUserByPhoneFromSupabase(
+  role: Role,
+  rawPhone: string
+): Promise<RegisteredUser | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const cleanPhone = rawPhone.replace(/\s+/g, '').trim().toLowerCase();
+  if (!cleanPhone) return null;
+
+  const { data, error } = await supabase.from('registered_users').select('*');
+  if (error || !data) {
+    if (error) console.warn('Supabase user lookup failed:', error.message);
+    return null;
+  }
+
+  const users = (data as UserRow[]).map(fromUserRow);
+  return (
+    users.find(
+      (u) =>
+        (u.role === role || (role === 'villager' && u.role === 'worker')) &&
+        u.identifier.replace(/\s+/g, '').trim().toLowerCase() === cleanPhone
+    ) ?? null
+  );
 }
 
 export async function syncApproveSecretary(userId: string): Promise<void> {
@@ -334,6 +367,24 @@ export async function syncApproveSecretary(userId: string): Promise<void> {
     .update({ approval_status: 'approved' })
     .eq('id', userId);
   if (error) console.warn('Supabase secretary approval sync failed:', error.message);
+}
+
+export async function syncUpdateUserCredentials(
+  userId: string,
+  pin?: string,
+  password?: string
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const patch: { pin?: string; password?: string } = {};
+  if (pin) patch.pin = pin;
+  if (password) patch.password = password;
+  if (Object.keys(patch).length === 0) return;
+
+  const { error } = await supabase
+    .from('registered_users')
+    .update(patch)
+    .eq('id', userId);
+  if (error) console.warn('Supabase credentials update failed:', error.message);
 }
 
 export async function syncVillage(village: Village): Promise<void> {

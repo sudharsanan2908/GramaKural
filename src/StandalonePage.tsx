@@ -18,6 +18,11 @@ import type {
   Village,
 } from './types';
 import { computeHonestRating, runAiPhotoComparison } from './utils/evaluation';
+import {
+  fetchUserByPhoneFromSupabase,
+  syncApproveSecretary,
+  syncRegisterUser,
+} from './lib/supabaseService';
 import { LoginView } from './components/LoginView';
 import { NodalOfficerPortal } from './components/NodalOfficerPortal';
 import { OfficialPortal } from './components/OfficialPortal';
@@ -93,6 +98,7 @@ export function StandalonePage({ page }: StandalonePageProps) {
       createdAt: new Date().toISOString().slice(0, 10),
     };
     setRegisteredUsers((prev) => [newUser, ...prev]);
+    void syncRegisterUser(newUser);
     return newUser;
   };
 
@@ -107,6 +113,7 @@ export function StandalonePage({ page }: StandalonePageProps) {
         return u;
       })
     );
+    void syncApproveSecretary(userId);
     return updated;
   };
 
@@ -253,14 +260,12 @@ export function StandalonePage({ page }: StandalonePageProps) {
           language={language}
           onChangeLanguage={setLanguage}
           role="villager"
-          userName="Anitha Devi"
           villages={villages}
           selectedVillageId={activeVillage.id}
           notifications={notifications}
           onMarkAllRead={() =>
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
           }
-          onLogout={() => setLastActionMsg('Logout clicked (standalone TopBar preview)')}
         />
         {lastActionMsg && (
           <main className="gk-container">
@@ -314,6 +319,7 @@ export function StandalonePage({ page }: StandalonePageProps) {
               }
               onRegister={handleRegister}
               onApproveSecretary={handleApproveSecretary}
+              onLookupUser={(role, phone) => fetchUserByPhoneFromSupabase(role, phone)}
             />
             {lastActionMsg && (
               <div className="gk-card-sand" style={{ marginTop: 14, padding: 12 }}>

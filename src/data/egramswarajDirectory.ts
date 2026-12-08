@@ -1,3 +1,18 @@
+import { KUNDRATHUR_GRAM_PANCHAYATS } from './kundrathurVillages';
+import { KANCHEEPURAM_DISTRICT_GPS } from './kancheepuramExtraVillages';
+
+function mergeBlockVillages(
+  block: 'Kancheepuram' | 'Sriperumbudur' | 'Uthiramerur' | 'Walajabad',
+  extras: Array<{ id?: string; name: string }>
+) {
+  const fromCsv = KANCHEEPURAM_DISTRICT_GPS.filter((gp) => gp.block === block).map((gp) => ({
+    id: gp.id,
+    name: gp.name,
+  }));
+  const seen = new Set(fromCsv.map((v) => v.name.toLowerCase()));
+  return [...fromCsv, ...extras.filter((v) => !seen.has(v.name.toLowerCase()))];
+}
+
 export interface EgramDirectoryNode {
   state: string;
   zillas: Array<{
@@ -99,37 +114,40 @@ export const EGRAMSWARAJ_DIRECTORY: EgramDirectoryNode[] = [
         Kancheepuram: [
           {
             name: 'Kundrathur',
-            villages: [
-              { id: 'v-somangalam', name: 'Somangalam' },
-              { name: 'Nandambakkam' },
-              { name: 'Padappai' },
-              { name: 'Manimangalam' },
-              { name: 'Serappanancheri' },
-            ],
+            villages: KUNDRATHUR_GRAM_PANCHAYATS.map((gp) => ({
+              id: gp.id,
+              name: gp.name,
+            })),
           },
           {
             name: 'Sriperumbudur',
-            villages: [
+            villages: mergeBlockVillages('Sriperumbudur', [
               { name: 'Pennalur' },
               { name: 'Vallam' },
               { name: 'Irungattukottai' },
-            ],
+            ]),
           },
           {
             name: 'Walajabad',
-            villages: [
+            villages: mergeBlockVillages('Walajabad', [
               { name: 'Ayyampettai' },
               { name: 'Nathanallur' },
               { name: 'Thenneri' },
-            ],
+            ]),
           },
           {
             name: 'Uthiramerur',
-            villages: [{ name: 'Uthiramerur' }, { name: 'Salavakkam' }],
+            villages: mergeBlockVillages('Uthiramerur', [
+              { name: 'Uthiramerur' },
+              { name: 'Salavakkam' },
+            ]),
           },
           {
             name: 'Kancheepuram',
-            villages: [{ name: 'Ayyangarkulam' }, { name: 'Sirukaveripakkam' }],
+            villages: mergeBlockVillages('Kancheepuram', [
+              { name: 'Ayyangarkulam' },
+              { name: 'Sirukaveripakkam' },
+            ]),
           },
         ],
         Sivagangai: [

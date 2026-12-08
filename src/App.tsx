@@ -21,22 +21,22 @@ import type {
 import { computeHonestRating, runAiPhotoComparison } from './utils/evaluation';
 import {
   fetchOrSeedSupabaseState,
+  fetchUserByPhoneFromSupabase,
   syncApproveSecretary,
   syncMarkAllNotificationsRead,
   syncNotification,
   syncRegisterUser,
   syncResolution,
   syncResolutionsBulk,
+  syncUpdateUserCredentials,
   syncVillage,
 } from './lib/supabaseService';
-import { TRANSLATIONS } from './i18n/translations';
 import { TopBar } from './components/TopBar';
 import { LoginView } from './components/LoginView';
 import { VillagerPortal } from './components/VillagerPortal';
 import { OfficialPortal } from './components/OfficialPortal';
 import { NodalOfficerPortal } from './components/NodalOfficerPortal';
 import { WorkerPortal } from './components/WorkerPortal';
-import { PortalLinksBar } from './components/PortalLinksBar';
 import { PhotoLightbox } from './components/PhotoLightbox';
 
 const STORAGE_KEY = 'gramakural_state_v6';
@@ -85,6 +85,7 @@ export function App() {
 
   // Always start on the Login & Registration page first
   const [role, setRole] = useState<Role | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('');
   const [workerId, setWorkerId] = useState<string | null>(null);
   const [selectedVillageId, setSelectedVillageId] = useState<string>(initial.villages[0].id);
@@ -131,6 +132,7 @@ export function App() {
 
   const handleLogin = (user: RegisteredUser) => {
     setRole(user.role);
+    setCurrentUserId(user.id);
     setUserName(user.fullName);
     if (user.villageId) {
       setSelectedVillageId(user.villageId);
@@ -283,8 +285,82 @@ export function App() {
 
   const handleLogout = () => {
     setRole(null);
+    setCurrentUserId(null);
     setUserName('');
     setWorkerId(null);
+  };
+
+  const handleUpdateCredentials = (newPin?: string, newPassword?: string): boolean => {
+    if (!currentUserId) return false;
+    let found = false;
+    setRegisteredUsers((prev) =>
+      prev.map((u) => {
+        if (u.id !== currentUserId) return u;
+        found = true;
+        return {
+          ...u,
+          pin: newPin || u.pin,
+          password: newPassword || u.password,
+        };
+      })
+    );
+    if (found) {
+      void syncUpdateUserCredentials(currentUserId, newPin, newPassword);
+    }
+    return found;
+  };
+
+  const handleLookupUser = async (
+    targetRole: Role,
+    phone: string
+  ): Promise<RegisteredUser | null> => {
+    const cleanPhone = phone.replace(/\s+/g, '').trim().toLowerCase();
+    const remote = await fetchUserByPhoneFromSupabase(targetRole, cleanPhone);
+    if (remote) {
+      setRegisteredUsers((prev) => {
+        const exists = prev.some((u) => u.id === remote.id);
+        return exists ? prev.map((u) => (u.id === remote.id ? remote : u)) : [...prev, remote];
+      });
+      return remote;
+    }
+    return (
+      registeredUsers.find(
+        (u) =>
+          (u.role === targetRole || (targetRole === 'villager' && u.role === 'worker')) &&
+          u.identifier.replace(/\s+/g, '').trim().toLowerCase() === cleanPhone
+      ) ?? null
+    );
+  };
+
+  const handleResetCredentialsByPhone = (
+    targetRole: Role,
+    identifier: string,
+    newPin?: string,
+    newPassword?: string
+  ): boolean => {
+    const cleanPhone = identifier.replace(/\s+/g, '').trim().toLowerCase();
+    let matchedId: string | null = null;
+    setRegisteredUsers((prev) =>
+      prev.map((u) => {
+        const roleMatch =
+          u.role === targetRole || (targetRole === 'villager' && u.role === 'worker');
+        const phoneMatch = u.identifier.replace(/\s+/g, '').trim().toLowerCase() === cleanPhone;
+        if (roleMatch && phoneMatch && !matchedId) {
+          matchedId = u.id;
+          return {
+            ...u,
+            pin: newPin || u.pin,
+            password: newPassword || u.password,
+          };
+        }
+        return u;
+      })
+    );
+    if (matchedId) {
+      void syncUpdateUserCredentials(matchedId, newPin, newPassword);
+      return true;
+    }
+    return false;
   };
 
   const handleMarkAllRead = () => {
@@ -533,18 +609,34 @@ export function App() {
     void syncNotification(newNotif);
   };
 
+  const handleSendNodalNote = (villageId: string, subject: string, message: string) => {
+    const formatted = `[Nodal Officer · ${subject}] ${message}`;
+    const newNotif: AppNotification = {
+      id: `n-${Date.now()}`,
+      villageId,
+      type: 'pai_lacking',
+      message: {
+        en: formatted,
+        ta: formatted,
+        hi: formatted,
+      },
+      timestamp: new Date().toLocaleString(),
+      read: false,
+    };
+    setNotifications((prev) => [newNotif, ...prev]);
+    void syncNotification(newNotif);
+  };
+
   return (
     <div className="gk-shell">
       <TopBar
         language={language}
         onChangeLanguage={setLanguage}
         role={role}
-        userName={userName}
         villages={villages}
         selectedVillageId={selectedVillageId}
         notifications={notifications}
         onMarkAllRead={handleMarkAllRead}
-        onLogout={handleLogout}
       />
 
       <main className="gk-container">
@@ -557,24 +649,11 @@ export function App() {
             onLogin={handleLogin}
             onRegister={handleRegister}
             onApproveSecretary={handleApproveSecretary}
+            onResetCredentials={handleResetCredentialsByPhone}
+            onLookupUser={handleLookupUser}
           />
         ) : (
           <>
-            {(role === 'villager' || role === 'worker') && workerId && (
-              <div className="gk-card-sand" style={{ marginBottom: 14, padding: 10 }}>
-                <button
-                  type="button"
-                  className="gk-btn gk-btn-primary gk-btn-sm"
-                  style={{ width: '100%' }}
-                  onClick={() => setRole(role === 'villager' ? 'worker' : 'villager')}
-                >
-                  {role === 'villager'
-                    ? TRANSLATIONS[language].switchToWorkerView
-                    : TRANSLATIONS[language].switchToVillagerView}
-                </button>
-              </div>
-            )}
-
             {role === 'villager' && (
               <VillagerPortal
                 language={language}
@@ -583,6 +662,12 @@ export function App() {
                 resolutions={resolutions}
                 onSubmitVote={handleSubmitVote}
                 onInspectPhotos={setInspectedResolution}
+                onChangeLanguage={setLanguage}
+                onLogout={handleLogout}
+                onUpdateCredentials={handleUpdateCredentials}
+                onSwitchDualRole={
+                  workerId ? () => setRole('worker') : undefined
+                }
               />
             )}
 
@@ -592,6 +677,7 @@ export function App() {
                 village={activeVillage}
                 resolutions={resolutions}
                 workers={workers}
+                notifications={notifications}
                 onUpdateAllocation={handleUpdateAllocation}
                 onPushSabhaNotice={handlePushSabhaNotice}
                 onSetResolutionStatus={handleSetResolutionStatus}
@@ -604,9 +690,15 @@ export function App() {
             {role === 'nodal' && (
               <NodalOfficerPortal
                 language={language}
+                userName={userName}
                 villages={villages}
                 resolutions={resolutions}
+                notifications={notifications}
                 onInspectPhotos={setInspectedResolution}
+                onSendNodalNote={handleSendNodalNote}
+                onChangeLanguage={setLanguage}
+                onLogout={handleLogout}
+                onUpdateCredentials={handleUpdateCredentials}
               />
             )}
 
@@ -619,10 +711,12 @@ export function App() {
                 resolutions={resolutions}
                 onUploadStagePhoto={handleUploadStagePhoto}
                 onSubmitWorkCompleted={handleSubmitWorkCompleted}
+                onChangeLanguage={setLanguage}
+                onLogout={handleLogout}
+                onUpdateCredentials={handleUpdateCredentials}
+                onSwitchDualRole={() => setRole('villager')}
               />
             )}
-
-            <PortalLinksBar language={language} />
           </>
         )}
       </main>

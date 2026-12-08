@@ -11,6 +11,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type {
+  AppNotification,
   GramSabhaNotice,
   Language,
   Resolution,
@@ -21,6 +22,7 @@ import type {
 import { TRANSLATIONS } from '../i18n/translations';
 import { SAMPLE_SABHA_SAAR_MOM } from '../data/mockData';
 import { computeHonestRating, formatINR, parseSabhaSaarMoM } from '../utils/evaluation';
+import { PaiGauge } from './PaiGauge';
 import { ResolutionCard } from './ResolutionCard';
 
 interface OfficialPortalProps {
@@ -28,6 +30,7 @@ interface OfficialPortalProps {
   village: Village;
   resolutions: Resolution[];
   workers: WorkerProfile[];
+  notifications?: AppNotification[];
   onUpdateAllocation: (resId: string, allocatedFunds: number, workerId: string | null) => void;
   onPushSabhaNotice: (villageId: string, notice: GramSabhaNotice) => void;
   onSetResolutionStatus: (resId: string, status: ResolutionStatus) => void;
@@ -44,6 +47,7 @@ export const OfficialPortal: React.FC<OfficialPortalProps> = ({
   village,
   resolutions,
   workers,
+  notifications = [],
   onUpdateAllocation,
   onPushSabhaNotice,
   onSetResolutionStatus,
@@ -52,11 +56,14 @@ export const OfficialPortal: React.FC<OfficialPortalProps> = ({
   onInspectPhotos,
 }) => {
   const t = TRANSLATIONS[language];
-  const [activeTab, setActiveTab] = useState<'funds' | 'push' | 'audit' | 'mom'>('funds');
+  const [activeTab, setActiveTab] = useState<'pai' | 'funds' | 'push' | 'audit' | 'mom'>('pai');
 
   const villageResolutions = resolutions.filter((r) => r.villageId === village.id);
   const villageWorkers = workers.filter((w) => w.villageId === village.id);
   const rolloverCount = villageResolutions.filter((r) => r.inRolloverPack).length;
+  const nodalNotes = notifications.filter(
+    (n) => n.villageId === village.id && n.message.en.startsWith('[Nodal Officer')
+  );
 
   // Fund & Worker form state per resolution
   const [fundInputs, setFundInputs] = useState<Record<string, number>>({});
@@ -109,86 +116,144 @@ export const OfficialPortal: React.FC<OfficialPortalProps> = ({
     setTimeout(() => setMomSuccess(false), 3500);
   };
 
+  const officialDockItems: Array<{
+    id: 'pai' | 'funds' | 'push' | 'audit' | 'mom';
+    label: string;
+    ariaLabel: string;
+    icon: React.ReactNode;
+  }> = [
+    { id: 'pai', label: 'PAI & Funds', ariaLabel: 'PAI & Funds', icon: <Award size={18} /> },
+    { id: 'funds', label: 'Funds', ariaLabel: t.tabFundsAndAssign, icon: <Wallet size={18} /> },
+    { id: 'push', label: 'Notice', ariaLabel: t.tabSabhaPush, icon: <Megaphone size={18} /> },
+    {
+      id: 'audit',
+      label: `Audit (${rolloverCount}/5)`,
+      ariaLabel: t.tabWorkAudit,
+      icon: <ShieldAlert size={18} />,
+    },
+    { id: 'mom', label: 'MoM', ariaLabel: t.tabSabhaSaarImport, icon: <FileText size={18} /> },
+  ];
+
   return (
-    <div>
-      {/* Up-front PAI + Village Funds Strip */}
-      <div className="gk-grid-2" style={{ marginBottom: 18 }}>
-        <div className="gk-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="gk-badge gk-badge-sage">
-              <Award size={14} />
-              {t.paiScore}
-            </span>
-            <strong>{village.name[language]}</strong>
+    <div className="gk-portal-with-dock">
+      {/* TAB 0: PAI & Funds Overview */}
+      {activeTab === 'pai' && (
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="gk-grid-2">
+            <div className="gk-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="gk-badge gk-badge-sage">
+                  <Award size={14} />
+                  {t.paiScore}
+                </span>
+                <strong>{village.name[language]}</strong>
+              </div>
+              <PaiGauge
+                score={village.paiScore}
+                outOfLabel={t.paiOutOf100}
+                ariaLabel={`${t.paiScore}: ${village.paiScore} ${t.paiOutOf100}`}
+              />
+            </div>
+
+            <div className="gk-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="gk-badge gk-badge-sand">
+                  <IndianRupee size={14} />
+                  {t.villageFunds}
+                </span>
+                <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                  {rolloverCount}/5 {t.rolloverPackColumn}
+                </span>
+              </div>
+              <div style={{ fontSize: '2.1rem', fontWeight: 700, marginTop: 8 }}>
+                {formatINR(village.totalFunds)}
+              </div>
+              <div style={{ display: 'flex', gap: 14, fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: 4 }}>
+                <span>
+                  <strong>{t.allocated}:</strong> {formatINR(village.allocatedFunds)}
+                </span>
+                <span>
+                  <strong>{t.spent}:</strong> {formatINR(village.spentFunds)}
+                </span>
+              </div>
+            </div>
           </div>
-          <div style={{ fontSize: '2.1rem', fontWeight: 700, marginTop: 8, color: 'var(--sage-darker)' }}>
-            {village.paiScore} / 100
-          </div>
-          <div className="gk-progress-track" style={{ marginTop: 8 }}>
-            <div className="gk-progress-fill" style={{ width: `${village.paiScore}%` }} />
+
+          {nodalNotes.length > 0 && (
+            <div className="gk-alert gk-alert-warning" style={{ flexDirection: 'column', gap: 8 }}>
+              <strong style={{ fontSize: '0.96rem' }}>
+                Directives / Queries from District Nodal Officer ({nodalNotes.length})
+              </strong>
+              {nodalNotes.map((n) => (
+                <div
+                  key={n.id}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--card)',
+                    border: '1px solid var(--border)',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  <div>{n.message[language]}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                    {n.timestamp}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="gk-card">
+            <h3 style={{ margin: '0 0 14px', fontSize: '1.08rem' }}>{t.paiBreakdownTitle}</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {village.paiIndicators.map((ind) => (
+                <div key={ind.key}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 6,
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                      {ind.label[language]}
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        className={`gk-badge ${
+                          ind.isLacking ? 'gk-badge-danger' : 'gk-badge-success'
+                        }`}
+                      >
+                        {ind.isLacking ? t.lackingBadge : t.onTrackBadge}
+                      </span>
+                      <strong>
+                        {ind.score}/{ind.maxScore}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="gk-progress-track">
+                    <div
+                      className="gk-progress-fill"
+                      style={{
+                        width: `${ind.score}%`,
+                        backgroundColor: ind.isLacking ? 'var(--danger)' : 'var(--sage)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-
-        <div className="gk-card">
-          <span className="gk-badge gk-badge-sand">
-            <IndianRupee size={14} />
-            {t.villageFunds}
-          </span>
-          <div style={{ fontSize: '2.1rem', fontWeight: 700, marginTop: 8 }}>
-            {formatINR(village.totalFunds)}
-          </div>
-          <div style={{ display: 'flex', gap: 14, fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: 4 }}>
-            <span>
-              <strong>{t.allocated}:</strong> {formatINR(village.allocatedFunds)}
-            </span>
-            <span>
-              <strong>{t.spent}:</strong> {formatINR(village.spentFunds)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="gk-tabs" role="tablist">
-        <button
-          type="button"
-          className={`gk-tab ${activeTab === 'funds' ? 'active' : ''}`}
-          onClick={() => setActiveTab('funds')}
-        >
-          <Wallet size={17} />
-          <span>{t.tabFundsAndAssign}</span>
-        </button>
-        <button
-          type="button"
-          className={`gk-tab ${activeTab === 'push' ? 'active' : ''}`}
-          onClick={() => setActiveTab('push')}
-        >
-          <Megaphone size={17} />
-          <span>{t.tabSabhaPush}</span>
-        </button>
-        <button
-          type="button"
-          className={`gk-tab ${activeTab === 'audit' ? 'active' : ''}`}
-          onClick={() => setActiveTab('audit')}
-        >
-          <ShieldAlert size={17} />
-          <span>
-            {t.tabWorkAudit} ({rolloverCount}/5)
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`gk-tab ${activeTab === 'mom' ? 'active' : ''}`}
-          onClick={() => setActiveTab('mom')}
-        >
-          <FileText size={17} />
-          <span>{t.tabSabhaSaarImport}</span>
-        </button>
-      </div>
+      )}
 
       {/* TAB 1: Fund Allocation & Worker Assignment */}
       {activeTab === 'funds' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="gk-card-sand">
             <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{t.allocateFundTitle}</h3>
           </div>
@@ -495,6 +560,32 @@ export const OfficialPortal: React.FC<OfficialPortalProps> = ({
           )}
         </div>
       )}
+
+      {/* Floating Animated Bottom Pill Bar for Official Portal */}
+      <nav
+        className="gk-bottom-dock"
+        aria-label="Official Portal Navigation"
+        style={{ '--dock-cols': 5 } as React.CSSProperties}
+      >
+        {officialDockItems.map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              aria-label={item.ariaLabel}
+              aria-current={isActive ? 'page' : undefined}
+              className={`gk-bottom-nav-item ${isActive ? 'active' : ''}`}
+            >
+              <span className="gk-bottom-nav-icon" aria-hidden="true">
+                {item.icon}
+              </span>
+              <span className="gk-bottom-nav-label">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 };

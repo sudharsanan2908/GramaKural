@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import {
+  Award,
+  Calendar,
   Camera,
   CheckCircle2,
+  ClipboardList,
+  IndianRupee,
   MapPin,
   Send,
   Star,
+  ThumbsUp,
   Upload,
 } from 'lucide-react';
 import type { GeotagPhoto, Language, PhotoStage, Resolution, Village } from '../types';
@@ -14,6 +19,12 @@ import {
   formatINR,
   isWithinVillageGeofence,
 } from '../utils/evaluation';
+import { PaiGauge } from './PaiGauge';
+import {
+  PortalBottomDock,
+  ProfileSettingsCard,
+  type PortalDockTab,
+} from './PortalBottomDock';
 
 interface WorkerPortalProps {
   language: Language;
@@ -23,6 +34,10 @@ interface WorkerPortalProps {
   resolutions: Resolution[];
   onUploadStagePhoto: (resId: string, photo: GeotagPhoto) => void;
   onSubmitWorkCompleted: (resId: string) => void;
+  onChangeLanguage?: (lang: Language) => void;
+  onLogout?: () => void;
+  onUpdateCredentials?: (newPin?: string, newPassword?: string) => boolean;
+  onSwitchDualRole?: () => void;
 }
 
 export const WorkerPortal: React.FC<WorkerPortalProps> = ({
@@ -33,11 +48,18 @@ export const WorkerPortal: React.FC<WorkerPortalProps> = ({
   resolutions,
   onUploadStagePhoto,
   onSubmitWorkCompleted,
+  onChangeLanguage,
+  onLogout,
+  onUpdateCredentials,
+  onSwitchDualRole,
 }) => {
   const t = TRANSLATIONS[language];
+  const [activeTab, setActiveTab] = useState<PortalDockTab>('pai_funds');
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
 
   const myTasks = resolutions.filter((r) => r.assignedWorkerId === workerId);
+  const villageResolutions = resolutions.filter((r) => r.villageId === village.id);
+  const remainingFunds = Math.max(0, village.totalFunds - village.spentFunds);
 
   const stages: Array<{ key: PhotoStage; label: string }> = [
     { key: 'before', label: t.stageBefore },
@@ -116,27 +138,105 @@ export const WorkerPortal: React.FC<WorkerPortalProps> = ({
   };
 
   return (
-    <div>
-      <div className="gk-card-sand" style={{ marginBottom: 18 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
-          <div>
-            <h2 style={{ margin: '0 0 4px', fontSize: '1.22rem' }}>{t.workerHeading}</h2>
-            <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
-              {t.workerSubheading}
-            </p>
+    <div className="gk-portal-with-dock">
+      {/* 1. PAI and Funds Received */}
+      {activeTab === 'pai_funds' && (
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Award size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>PAI and Funds Received</h2>
           </div>
-          <span className="gk-badge gk-badge-sage" style={{ alignSelf: 'center' }}>
-            {workerName}
-          </span>
-        </div>
-      </div>
 
-      {myTasks.length === 0 ? (
-        <div className="gk-card" style={{ textAlign: 'center', padding: 32, color: 'var(--ink-muted)' }}>
-          {t.noAssignedTasks}
+          <div className="gk-grid-2">
+            <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="gk-badge gk-badge-sage">
+                  <Award size={14} />
+                  {t.paiScore}
+                </span>
+                <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                  {village.name[language]}
+                </span>
+              </div>
+              <PaiGauge
+                score={village.paiScore}
+                outOfLabel={t.paiOutOf100}
+                ariaLabel={`${t.paiScore}: ${village.paiScore} ${t.paiOutOf100}`}
+              />
+            </div>
+
+            <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="gk-badge gk-badge-sand">
+                  <IndianRupee size={14} />
+                  {t.villageFunds}
+                </span>
+                <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                  {village.district}, {village.block}
+                </span>
+              </div>
+              <div style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--ink)' }}>
+                {formatINR(village.totalFunds)}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+                <span>
+                  <strong>{t.allocated}:</strong> {formatINR(village.allocatedFunds)}
+                </span>
+                <span>
+                  <strong>{t.spent}:</strong> {formatINR(village.spentFunds)}
+                </span>
+                <span>
+                  <strong>{t.remaining}:</strong> {formatINR(remainingFunds)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="gk-card-sand">
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
+              <div>
+                <h3 style={{ margin: '0 0 4px', fontSize: '1.08rem' }}>{t.workerHeading}</h3>
+                <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
+                  {t.workerSubheading} ({myTasks.length} assigned works)
+                </p>
+              </div>
+              <span className="gk-badge gk-badge-sage" style={{ alignSelf: 'center' }}>
+                {workerName}
+              </span>
+            </div>
+          </div>
         </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      )}
+
+      {/* 2. Vote on Works (Worker Field Submissions & Geotagged Works) */}
+      {activeTab === 'vote' && (
+        <div className="gk-animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+            <ThumbsUp size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Vote on Works</h2>
+            <span className="gk-badge gk-badge-sage">{myTasks.length}</span>
+          </div>
+
+          <div className="gk-card-sand" style={{ marginBottom: 18 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
+              <div>
+                <h3 style={{ margin: '0 0 4px', fontSize: '1.12rem' }}>{t.workerHeading}</h3>
+                <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
+                  {t.workerSubheading}
+                </p>
+              </div>
+              <span className="gk-badge gk-badge-sage" style={{ alignSelf: 'center' }}>
+                {workerName}
+              </span>
+            </div>
+          </div>
+
+          {myTasks.length === 0 ? (
+            <div className="gk-card" style={{ textAlign: 'center', padding: 32, color: 'var(--ink-muted)' }}>
+              {t.noAssignedTasks}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {myTasks.map((res) => {
             const hasAll3 =
               Boolean(res.photos.before) &&
@@ -297,8 +397,66 @@ export const WorkerPortal: React.FC<WorkerPortalProps> = ({
               </div>
             );
           })}
+            </div>
+          )}
         </div>
       )}
+
+      {/* 3. Resolutions and Gram Sabha Whereabouts */}
+      {activeTab === 'resolutions_sabha' && (
+        <div className="gk-animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <ClipboardList size={20} color="var(--sage-darker)" />
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>
+              Resolutions and Gram Sabha Whereabouts
+            </h2>
+            <span className="gk-badge gk-badge-sage">{villageResolutions.length}</span>
+          </div>
+
+          <div className="gk-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Calendar size={18} color="var(--sage-darker)" />
+              <strong>{t.upcomingSabhaWhereabouts}</strong>
+            </div>
+            <div style={{ fontSize: '0.92rem', fontWeight: 600 }}>
+              {village.nextSabha.date} · {village.nextSabha.time} — {village.nextSabha.venue[language]}
+            </div>
+            <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+              {village.nextSabha.manualMessage[language]}
+            </div>
+          </div>
+
+          {villageResolutions.map((res) => (
+            <div key={res.id} className="gk-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                <span className="gk-badge gk-badge-sand">{res.id}</span>
+                <span className="gk-badge gk-badge-sage">{t.statusLabels[res.status]}</span>
+              </div>
+              <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem' }}>{res.title[language]}</h3>
+              <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
+                {res.description[language]} · <strong>{formatINR(res.allocatedFunds)}</strong>
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 4. Profile and Settings */}
+      {activeTab === 'profile_settings' && (
+        <ProfileSettingsCard
+          userName={workerName}
+          roleLabel={t.roles.worker.title}
+          village={village}
+          language={language}
+          onChangeLanguage={onChangeLanguage}
+          onLogout={onLogout}
+          onUpdateCredentials={onUpdateCredentials}
+          onSwitchDualRole={onSwitchDualRole}
+          dualRoleLabel={t.switchToVillagerView}
+        />
+      )}
+
+      <PortalBottomDock activeTab={activeTab} onSelectTab={setActiveTab} />
     </div>
   );
 };

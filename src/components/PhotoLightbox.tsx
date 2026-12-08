@@ -52,7 +52,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
           </button>
         </div>
 
-        <div className="gk-grid-3">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {stages.map(({ key, label }) => {
             const photo = resolution.photos[key];
             return (

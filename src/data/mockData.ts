@@ -7,6 +7,15 @@ import type {
   WorkerProfile,
 } from '../types';
 import { createSitePhotoSvg } from '../utils/evaluation';
+import {
+  KUNDRATHUR_GRAM_PANCHAYATS,
+  buildKundrathurIndicators,
+  buildKundrathurVillage,
+} from './kundrathurVillages';
+import {
+  KANCHEEPURAM_DISTRICT_GPS,
+  buildKancheepuramDistrictVillage,
+} from './kancheepuramExtraVillages';
 
 export const OFFICIAL_PORTALS = [
   {
@@ -176,58 +185,15 @@ export const INITIAL_VILLAGES: Village[] = [
     district: 'Kancheepuram',
     block: 'Kundrathur',
     state: 'Tamil Nadu',
-    paiScore: 72,
+    paiScore: 68.72,
     totalFunds: 2850000,
     allocatedFunds: 2100000,
     spentFunds: 1450000,
     centerLat: 12.9279,
     centerLng: 80.0252,
-    paiIndicators: [
-      {
-        key: 'water',
-        label: {
-          en: 'Water Sufficient Village',
-          ta: 'போதுமான குடிநீர் கிராமம்',
-          hi: 'जल पर्याप्त गांव',
-        },
-        score: 56,
-        maxScore: 100,
-        isLacking: true,
-      },
-      {
-        key: 'clean_green',
-        label: {
-          en: 'Clean & Green Village',
-          ta: 'தூய்மை & பசுமை கிராமம்',
-          hi: 'स्वच्छ और हरित गांव',
-        },
-        score: 74,
-        maxScore: 100,
-        isLacking: false,
-      },
-      {
-        key: 'infra',
-        label: {
-          en: 'Self-Sufficient Infrastructure',
-          ta: 'சுயசார்பு உள்கட்டமைப்பு',
-          hi: 'आत्मनिर्भर बुनियादी ढांचा',
-        },
-        score: 79,
-        maxScore: 100,
-        isLacking: false,
-      },
-      {
-        key: 'governance',
-        label: {
-          en: 'Good Governance',
-          ta: 'நல்லாட்சி & வெளிப்படைத்தன்மை',
-          hi: 'सुशासन एवं पारदर्शिता',
-        },
-        score: 81,
-        maxScore: 100,
-        isLacking: false,
-      },
-    ],
+    paiIndicators: buildKundrathurIndicators(
+      KUNDRATHUR_GRAM_PANCHAYATS.find((gp) => gp.id === 'v-somangalam')!
+    ),
     nextSabha: {
       date: '2026-12-03',
       time: '10:00 AM',
@@ -502,6 +468,10 @@ export const INITIAL_VILLAGES: Village[] = [
       publishedAt: '2026-11-30 02:15 PM',
     },
   },
+  ...KUNDRATHUR_GRAM_PANCHAYATS.filter((gp) => gp.id !== 'v-somangalam').map(
+    buildKundrathurVillage
+  ),
+  ...KANCHEEPURAM_DISTRICT_GPS.map(buildKancheepuramDistrictVillage),
 ];
 
 export const INITIAL_RESOLUTIONS: Resolution[] = [

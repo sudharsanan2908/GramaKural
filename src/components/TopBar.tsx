@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Lock, LogOut, Check } from 'lucide-react';
+import { Bell, Lock, Check } from 'lucide-react';
 import type { AppNotification, Language, Role, Village } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 
@@ -7,24 +7,20 @@ interface TopBarProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   role: Role | null;
-  userName: string;
   villages: Village[];
   selectedVillageId: string;
   notifications: AppNotification[];
   onMarkAllRead: () => void;
-  onLogout: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   language,
   onChangeLanguage,
   role,
-  userName,
   villages,
   selectedVillageId,
   notifications,
   onMarkAllRead,
-  onLogout,
 }) => {
   const t = TRANSLATIONS[language];
   const [showAlerts, setShowAlerts] = useState(false);
@@ -223,17 +219,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* User & Sign Out */}
-              <button
-                type="button"
-                className="gk-btn gk-btn-secondary gk-btn-sm"
-                onClick={onLogout}
-                title={`${userName} · ${t.logout}`}
-              >
-                <LogOut size={15} />
-                <span>{t.switchRole}</span>
-              </button>
             </div>
           </div>
         )}

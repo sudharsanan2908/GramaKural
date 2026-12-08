@@ -20,9 +20,15 @@ import type { Language, RegisteredUser, Role, Village, WorkerProfile } from '../
 import { TRANSLATIONS } from '../i18n/translations';
 import { EGRAMSWARAJ_DIRECTORY, PANCHAYAT_LEVELS } from '../data/egramswarajDirectory';
 
-type AuthMethod = 'pin' | 'password' | 'otp';
+type AuthMethod = 'pin' | 'password';
 type AuthStep = 'welcome' | 'role' | 'credentials' | 'president_approval';
 type SignupCategory = 'people' | 'officials';
+
+function generateSixDigitOtp(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(100000 + (buf[0] % 900000));
+}
 
 interface LoginViewProps {
   language: Language;
@@ -47,6 +53,13 @@ interface LoginViewProps {
     optedAsWorker?: boolean;
   }) => RegisteredUser;
   onApproveSecretary: (userId: string) => RegisteredUser | null;
+  onResetCredentials?: (
+    role: Role,
+    identifier: string,
+    newPin?: string,
+    newPassword?: string
+  ) => boolean;
+  onLookupUser?: (role: Role, identifier: string) => Promise<RegisteredUser | null>;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -57,6 +70,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onLogin,
   onRegister,
   onApproveSecretary,
+  onResetCredentials,
+  onLookupUser,
 }) => {
   const t = TRANSLATIONS[language];
   const [step, setStep] = useState<AuthStep>('welcome');
@@ -72,6 +87,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [passwordInput, setPasswordInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [verifiedUserForOtp, setVerifiedUserForOtp] = useState<RegisteredUser | null>(null);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotGeneratedOtp, setForgotGeneratedOtp] = useState<string | null>(null);
+  const [forgotNewPin, setForgotNewPin] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [recoverySuccessMsg, setRecoverySuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Registration state (eGramSwaraj cascading hierarchy)
@@ -176,17 +198,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
     setGeneratedOtp(null);
     setOtpInput('');
+    setVerifiedUserForOtp(null);
+    setForgotMode(false);
+    setRecoverySuccessMsg(null);
     setErrorMsg(null);
   };
 
   const handleChooseMode = (mode: 'signin' | 'register') => {
     setAuthMode(mode);
+    setVerifiedUserForOtp(null);
+    setGeneratedOtp(null);
+    setOtpInput('');
+    setForgotMode(false);
+    setRecoverySuccessMsg(null);
     setErrorMsg(null);
     setStep('role');
   };
 
   const handlePickSignInRole = (role: Role) => {
     setSelectedRole(role);
+    setVerifiedUserForOtp(null);
+    setForgotMode(false);
+    setRecoverySuccessMsg(null);
     setErrorMsg(null);
     fillDemoForRole(role);
     setStep('credentials');
@@ -203,15 +236,81 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setStep('credentials');
   };
 
+  const issueOtpCode = () => {
+    const code = generateSixDigitOtp();
+    setGeneratedOtp(code);
+    setOtpInput('');
+  };
+
   const handleSendDemoOtp = () => {
     setErrorMsg(null);
     if (!normalizePhone(phoneInput)) {
       setErrorMsg(t.invalidLoginMsg);
       return;
     }
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    setGeneratedOtp(code);
-    setOtpInput(code);
+    issueOtpCode();
+  };
+
+  const handleSendForgotOtp = async () => {
+    setErrorMsg(null);
+    setRecoverySuccessMsg(null);
+    const cleanPhone = normalizePhone(phoneInput);
+    const user =
+      (onLookupUser ? await onLookupUser(selectedRole, cleanPhone) : null) ??
+      resolveUserByPhone(cleanPhone);
+    if (!cleanPhone || !user) {
+      setErrorMsg('No account found with that phone number for this role.');
+      return;
+    }
+    const code = generateSixDigitOtp();
+    setForgotGeneratedOtp(code);
+    setForgotOtp('');
+  };
+
+  const handleResetForgotCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setRecoverySuccessMsg(null);
+
+    if (!forgotGeneratedOtp || forgotOtp.trim() !== forgotGeneratedOtp) {
+      setErrorMsg(t.invalidOtpMsg);
+      return;
+    }
+
+    const cleanPin = forgotNewPin.trim();
+    const cleanPass = forgotNewPassword.trim();
+    if (!cleanPin && !cleanPass) {
+      setErrorMsg('Enter a new PIN or a new Password.');
+      return;
+    }
+    if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin))) {
+      setErrorMsg('PIN must be 4 to 6 digits.');
+      return;
+    }
+    if (cleanPass && cleanPass.length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+
+    const ok = onResetCredentials?.(
+      selectedRole,
+      normalizePhone(phoneInput),
+      cleanPin || undefined,
+      cleanPass || undefined
+    );
+    if (ok === false) {
+      setErrorMsg('Could not find account to update.');
+      return;
+    }
+
+    if (cleanPin) setPinInput(cleanPin);
+    if (cleanPass) setPasswordInput(cleanPass);
+    setForgotMode(false);
+    setForgotGeneratedOtp(null);
+    setForgotOtp('');
+    setForgotNewPin('');
+    setForgotNewPassword('');
+    setRecoverySuccessMsg('PIN / Password reset successfully. Sign in with your new credentials.');
   };
 
   const resolveUserByPhone = (rawPhone: string): RegisteredUser | null => {
@@ -256,63 +355,45 @@ export const LoginView: React.FC<LoginViewProps> = ({
     onLogin(user);
   };
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    const cleanPhone = normalizePhone(phoneInput);
-    const user = resolveUserByPhone(cleanPhone);
-
-    if (authMethod === 'otp') {
+    // Step 2: Mandatory OTP verification after PIN/Password succeeds
+    if (verifiedUserForOtp) {
       if (!generatedOtp || otpInput.trim() !== generatedOtp) {
         setErrorMsg(t.invalidOtpMsg);
         return;
       }
-      if (user) {
-        completeLogin(user);
-        return;
-      }
-      if (selectedRole === 'official') {
-        setErrorMsg(t.pendingApprovalLoginMsg);
-        return;
-      }
-      onLogin({
-        id: `otp-${Date.now()}`,
-        role: selectedRole,
-        fullName: cleanPhone,
-        identifier: cleanPhone,
-        pin: '1234',
-        villageId: villages[0]?.id ?? 'v-somangalam',
-        createdAt: new Date().toISOString().slice(0, 10),
-      });
+      completeLogin(verifiedUserForOtp);
       return;
     }
+
+    // Step 1: Verify Phone + PIN or Password first (checking Supabase for cross-device users), then trigger OTP
+    const cleanPhone = normalizePhone(phoneInput);
+    const user =
+      (onLookupUser ? await onLookupUser(selectedRole, cleanPhone) : null) ??
+      resolveUserByPhone(cleanPhone);
 
     if (!user) {
       setErrorMsg(t.invalidLoginMsg);
       return;
     }
 
-    if (authMethod === 'pin') {
-      if (pinInput.trim() === user.pin) {
-        completeLogin(user);
-        return;
-      }
+    const pinValid = authMethod === 'pin' && pinInput.trim() === user.pin;
+    const passwordValid =
+      authMethod === 'password' && passwordInput === (user.password || 'grama@123');
+
+    if (!pinValid && !passwordValid) {
       setErrorMsg(t.invalidLoginMsg);
       return;
     }
 
-    if (authMethod === 'password') {
-      const expectedPassword = user.password || 'grama@123';
-      if (passwordInput === expectedPassword) {
-        completeLogin(user);
-        return;
-      }
-      setErrorMsg(t.invalidLoginMsg);
-    }
+    setVerifiedUserForOtp(user);
+    issueOtpCode();
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -333,11 +414,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
-    const exists = registeredUsers.some(
-      (u) =>
-        u.role === selectedRole &&
-        normalizePhone(u.identifier).toLowerCase() === cleanPhone.toLowerCase()
-    );
+    const remoteMatch = onLookupUser ? await onLookupUser(selectedRole, cleanPhone) : null;
+    const exists =
+      Boolean(remoteMatch) ||
+      registeredUsers.some(
+        (u) =>
+          u.role === selectedRole &&
+          normalizePhone(u.identifier).toLowerCase() === cleanPhone.toLowerCase()
+      );
 
     if (exists) {
       setErrorMsg(t.duplicateIdMsg);
@@ -740,6 +824,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
           className="gk-btn gk-btn-outline gk-btn-sm"
           onClick={() => {
             setErrorMsg(null);
+            setVerifiedUserForOtp(null);
+            setGeneratedOtp(null);
+            setOtpInput('');
             setStep('role');
           }}
         >
@@ -756,186 +843,353 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </div>
 
       {authMode === 'signin' ? (
-        <form className="gk-card" onSubmit={handleSignIn}>
-          {/* Auth Method Selector: PIN | Password | OTP */}
-          <div style={{ marginBottom: 16 }}>
-            <div className="gk-label" style={{ marginBottom: 8 }}>
-              {t.authMethodLabel}
+        forgotMode ? (
+          <form className="gk-card gk-animate-in" onSubmit={handleResetForgotCredentials}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <KeyRound size={18} color="var(--sage-darker)" />
+              <h3 style={{ margin: 0, fontSize: '1.08rem' }}>Forgot PIN / Password</h3>
             </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: 6,
-                padding: 4,
-                backgroundColor: 'var(--sand)',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border)',
-              }}
-            >
-              <button
-                type="button"
-                className="gk-btn gk-btn-sm"
-                style={{
-                  border: 'none',
-                  backgroundColor: authMethod === 'pin' ? 'var(--sage)' : 'transparent',
-                  color: authMethod === 'pin' ? '#fff' : 'var(--ink-secondary)',
-                }}
-                onClick={() => {
-                  setAuthMethod('pin');
-                  setErrorMsg(null);
-                }}
-              >
-                <KeyRound size={15} />
-                <span>{t.methodPin}</span>
-              </button>
 
-              <button
-                type="button"
-                className="gk-btn gk-btn-sm"
-                style={{
-                  border: 'none',
-                  backgroundColor: authMethod === 'password' ? 'var(--sage)' : 'transparent',
-                  color: authMethod === 'password' ? '#fff' : 'var(--ink-secondary)',
-                }}
-                onClick={() => {
-                  setAuthMethod('password');
-                  setErrorMsg(null);
-                }}
-              >
-                <Lock size={15} />
-                <span>{t.methodPassword}</span>
-              </button>
-
-              <button
-                type="button"
-                className="gk-btn gk-btn-sm"
-                style={{
-                  border: 'none',
-                  backgroundColor: authMethod === 'otp' ? 'var(--sage)' : 'transparent',
-                  color: authMethod === 'otp' ? '#fff' : 'var(--ink-secondary)',
-                }}
-                onClick={() => {
-                  setAuthMethod('otp');
-                  setErrorMsg(null);
-                }}
-              >
-                <MessageSquareCode size={15} />
-                <span>{t.methodOtp}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Unique ID: Phone Number (No Dropdowns) */}
-          <div className="gk-field">
-            <label className="gk-label" htmlFor="signin-phone">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Phone size={14} />
+            <div className="gk-field">
+              <label className="gk-label" htmlFor="forgot-phone">
                 {t.phoneNumberLabel}
-              </span>
-            </label>
-            <input
-              id="signin-phone"
-              type="tel"
-              inputMode="numeric"
-              className="gk-input"
-              placeholder="10-digit phone number"
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-            />
-          </div>
-
-          {authMethod === 'pin' && (
-            <div className="gk-field">
-              <label className="gk-label" htmlFor="signin-pin">
-                {t.enterPin}
-              </label>
-              <input
-                id="signin-pin"
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                className="gk-input"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-              />
-            </div>
-          )}
-
-          {authMethod === 'password' && (
-            <div className="gk-field">
-              <label className="gk-label" htmlFor="signin-password">
-                {t.enterPasswordLabel}
-              </label>
-              <input
-                id="signin-password"
-                type="password"
-                className="gk-input"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-              />
-            </div>
-          )}
-
-          {authMethod === 'otp' && (
-            <div className="gk-field">
-              <label className="gk-label" htmlFor="signin-otp">
-                {t.enterOtpLabel}
               </label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
-                  id="signin-otp"
-                  type="text"
+                  id="forgot-phone"
+                  type="tel"
                   inputMode="numeric"
-                  maxLength={6}
                   className="gk-input"
                   style={{ flex: '1 1 160px' }}
-                  placeholder="6-digit OTP"
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value)}
+                  placeholder="10-digit phone number"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                 />
                 <button
                   type="button"
                   className="gk-btn gk-btn-secondary"
-                  onClick={handleSendDemoOtp}
+                  onClick={handleSendForgotOtp}
                 >
-                  {generatedOtp ? t.resendOtpBtn : t.sendOtpBtn}
+                  {forgotGeneratedOtp ? t.resendOtpBtn : t.sendOtpBtn}
                 </button>
               </div>
-              {generatedOtp && (
+              {forgotGeneratedOtp && (
                 <div className="gk-alert gk-alert-sage" style={{ marginTop: 10, padding: 10 }}>
                   <MessageSquareCode size={18} color="var(--sage-darker)" />
                   <span style={{ fontSize: '0.9rem' }}>
-                    {t.demoOtpBanner} <strong>{generatedOtp}</strong>
+                    {t.demoOtpBanner} <strong>{forgotGeneratedOtp}</strong>
                   </span>
                 </div>
               )}
             </div>
-          )}
 
-          {errorMsg && (
-            <div className="gk-alert gk-alert-danger" style={{ marginBottom: 14, padding: 12 }}>
-              <AlertCircle size={18} color="var(--danger)" />
-              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{errorMsg}</span>
+            <div className="gk-field">
+              <label className="gk-label" htmlFor="forgot-otp">
+                {t.enterOtpLabel}
+              </label>
+              <input
+                id="forgot-otp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="gk-input"
+                placeholder="6-digit OTP"
+                value={forgotOtp}
+                onChange={(e) => setForgotOtp(e.target.value)}
+              />
+            </div>
+
+            <div className="gk-grid-2">
+              <div className="gk-field">
+                <label className="gk-label" htmlFor="forgot-new-pin">
+                  New PIN (4–6 digits)
+                </label>
+                <input
+                  id="forgot-new-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="gk-input"
+                  placeholder="Optional"
+                  value={forgotNewPin}
+                  onChange={(e) => setForgotNewPin(e.target.value)}
+                />
+              </div>
+              <div className="gk-field">
+                <label className="gk-label" htmlFor="forgot-new-pass">
+                  New Password
+                </label>
+                <input
+                  id="forgot-new-pass"
+                  type="password"
+                  className="gk-input"
+                  placeholder="Min 6 chars"
+                  value={forgotNewPassword}
+                  onChange={(e) => setForgotNewPassword(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {errorMsg && (
+              <div className="gk-alert gk-alert-danger" style={{ marginBottom: 14, padding: 12 }}>
+                <AlertCircle size={18} color="var(--danger)" />
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{errorMsg}</span>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button type="submit" className="gk-btn gk-btn-primary" style={{ width: '100%' }}>
+                <span>Reset PIN & Password</span>
+                <ArrowRight size={18} />
+              </button>
+              <button
+                type="button"
+                className="gk-btn gk-btn-outline gk-btn-sm"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  setForgotMode(false);
+                  setErrorMsg(null);
+                }}
+              >
+                <ArrowLeft size={16} />
+                <span>{t.backBtn}</span>
+              </button>
+            </div>
+          </form>
+        ) : (
+        <form className="gk-card" onSubmit={handleSignIn}>
+          {recoverySuccessMsg && (
+            <div className="gk-alert gk-alert-sage" style={{ marginBottom: 14, padding: 12 }}>
+              <CheckCircle2 size={18} color="var(--sage-darker)" />
+              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{recoverySuccessMsg}</span>
             </div>
           )}
+          {!verifiedUserForOtp ? (
+            <>
+              {/* Auth Method Selector: PIN | Password (OTP is mandatory next step) */}
+              <div style={{ marginBottom: 16 }}>
+                <div className="gk-label" style={{ marginBottom: 8 }}>
+                  {t.authMethodLabel}
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, 1fr)',
+                    gap: 6,
+                    padding: 4,
+                    backgroundColor: 'var(--sand)',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="gk-btn gk-btn-sm"
+                    style={{
+                      border: 'none',
+                      backgroundColor: authMethod === 'pin' ? 'var(--sage)' : 'transparent',
+                      color: authMethod === 'pin' ? '#fff' : 'var(--ink-secondary)',
+                    }}
+                    onClick={() => {
+                      setAuthMethod('pin');
+                      setErrorMsg(null);
+                    }}
+                  >
+                    <KeyRound size={15} />
+                    <span>{t.methodPin}</span>
+                  </button>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <button type="submit" className="gk-btn gk-btn-primary" style={{ width: '100%' }}>
-              <span>{t.signInBtn}</span>
-              <ArrowRight size={18} />
-            </button>
+                  <button
+                    type="button"
+                    className="gk-btn gk-btn-sm"
+                    style={{
+                      border: 'none',
+                      backgroundColor: authMethod === 'password' ? 'var(--sage)' : 'transparent',
+                      color: authMethod === 'password' ? '#fff' : 'var(--ink-secondary)',
+                    }}
+                    onClick={() => {
+                      setAuthMethod('password');
+                      setErrorMsg(null);
+                    }}
+                  >
+                    <Lock size={15} />
+                    <span>{t.methodPassword}</span>
+                  </button>
+                </div>
+              </div>
 
-            <button
-              type="button"
-              className="gk-btn gk-btn-outline gk-btn-sm"
-              style={{ width: '100%' }}
-              onClick={() => fillDemoForRole(selectedRole)}
-            >
-              {t.demoFillBtn}
-            </button>
-          </div>
+              {/* Unique ID: Phone Number (No Dropdowns) */}
+              <div className="gk-field">
+                <label className="gk-label" htmlFor="signin-phone">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Phone size={14} />
+                    {t.phoneNumberLabel}
+                  </span>
+                </label>
+                <input
+                  id="signin-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  className="gk-input"
+                  placeholder="10-digit phone number"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                />
+              </div>
+
+              {authMethod === 'pin' && (
+                <div className="gk-field">
+                  <label className="gk-label" htmlFor="signin-pin">
+                    {t.enterPin}
+                  </label>
+                  <input
+                    id="signin-pin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="gk-input"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {authMethod === 'password' && (
+                <div className="gk-field">
+                  <label className="gk-label" htmlFor="signin-password">
+                    {t.enterPasswordLabel}
+                  </label>
+                  <input
+                    id="signin-password"
+                    type="password"
+                    className="gk-input"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="gk-alert gk-alert-danger" style={{ marginBottom: 14, padding: 12 }}>
+                  <AlertCircle size={18} color="var(--danger)" />
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{errorMsg}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button type="submit" className="gk-btn gk-btn-primary" style={{ width: '100%' }}>
+                  <span>{t.signInBtn}</span>
+                  <ArrowRight size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="gk-btn gk-btn-outline gk-btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={() => fillDemoForRole(selectedRole)}
+                >
+                  {t.demoFillBtn}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true);
+                    setErrorMsg(null);
+                    setRecoverySuccessMsg(null);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--sage-darker)',
+                    fontWeight: 600,
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                    padding: '4px 0',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  Forgot PIN / Password?
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="gk-animate-in">
+              <div className="gk-alert gk-alert-sage" style={{ marginBottom: 14, padding: 12 }}>
+                <CheckCircle2 size={18} color="var(--sage-darker)" />
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                  {authMethod === 'pin' ? t.methodPin : t.methodPassword} verified for{' '}
+                  {verifiedUserForOtp.identifier}
+                </span>
+              </div>
+
+              <div className="gk-field">
+                <label className="gk-label" htmlFor="signin-otp">
+                  {t.enterOtpLabel}
+                </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    id="signin-otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="gk-input"
+                    style={{ flex: '1 1 160px' }}
+                    placeholder="6-digit OTP"
+                    value={otpInput}
+                    onChange={(e) => setOtpInput(e.target.value)}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="gk-btn gk-btn-secondary"
+                    onClick={handleSendDemoOtp}
+                  >
+                    {t.resendOtpBtn}
+                  </button>
+                </div>
+                {generatedOtp && (
+                  <div className="gk-alert gk-alert-sage" style={{ marginTop: 10, padding: 10 }}>
+                    <MessageSquareCode size={18} color="var(--sage-darker)" />
+                    <span style={{ fontSize: '0.9rem' }}>
+                      {t.demoOtpBanner} <strong>{generatedOtp}</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <div className="gk-alert gk-alert-danger" style={{ marginBottom: 14, padding: 12 }}>
+                  <AlertCircle size={18} color="var(--danger)" />
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{errorMsg}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button type="submit" className="gk-btn gk-btn-primary" style={{ width: '100%' }}>
+                  <span>{t.signInBtn}</span>
+                  <ArrowRight size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="gk-btn gk-btn-outline gk-btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    setVerifiedUserForOtp(null);
+                    setGeneratedOtp(null);
+                    setOtpInput('');
+                    setErrorMsg(null);
+                  }}
+                >
+                  <ArrowLeft size={16} />
+                  <span>{t.backBtn}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </form>
+        )
       ) : (
         <form className="gk-card" onSubmit={handleRegister}>
           {/* Panchayat Officer's Registration (No Nodal Officer signup) */}

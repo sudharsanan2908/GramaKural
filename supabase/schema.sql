@@ -7,7 +7,7 @@ create table if not exists public.villages (
   district text not null,
   block text not null,
   state text not null,
-  pai_score integer not null default 0,
+  pai_score numeric(5,2) not null default 0,
   pai_indicators jsonb not null default '[]'::jsonb,
   total_funds numeric not null default 0,
   allocated_funds numeric not null default 0,
